@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# 校验已下载权重的 sha256
+#
+# 用法: bash scripts/verify.sha256 <权重根目录>
+#   权重根目录应形如 E:/models，其中包含 Lumine2/ 与 Lumine2-GGUF/ 两个子目录
+#
+# 只校验存在的文件，缺失的会跳过并提示。
+
+set -uo pipefail
+
+DEST="${1:-}"
+if [[ -z "$DEST" ]]; then
+  echo "用法: bash scripts/verify.sha256 <权重根目录>" >&2
+  exit 2
+fi
+
+# 清单位置: 优先找脚本同级的 ../weights.sha256，其次找脚本同级的 weights.sha256
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$SCRIPT_DIR/../weights.sha256" ]]; then
+  MANIFEST="$(cd "$SCRIPT_DIR/.." && pwd)/weights.sha256"
+elif [[ -f "$SCRIPT_DIR/weights.sha256" ]]; then
+  MANIFEST="$SCRIPT_DIR/weights.sha256"
+else
+  echo "找不到权重清单 weights.sha256（期望在 scripts/ 的上级或同级）" >&2
+  exit 1
+fi
+
+if command -v sha256sum >/dev/null 2>&1; then
+  HASH_TOOL="sha256sum"
+elif command -v shasum >/dev/null 2>&1; then
+  HASH_TOOL="shasum"
+elif command -v certutil >/dev/null 2>&1; then
+  HASH_TOOL="certutil"
+elif command -v openssl >/dev/null 2>&1; then
+  HASH_TOOL="openssl"
+else
+  echo "找不到 sha256sum / shasum / certutil / openssl，无法校验" >&2
+  exit 1
+fi
+
+hash_of() {
+  local f="$1"
+  case "$HASH_TOOL" in
+    sha256sum) sha256sum "$f" | awk '{print $1}' ;;
+    shasum)    shasum -a 256 "$f" | awk '{print $1}' ;;
+    openssl)   openssl dgst -sha256 "$f" | awk '{print $NF}' ;;
+    certutil)
+      # certutil 输出: "SHA256 的散列: <hash>"（中文系统）或 "SHA256 hash of file:\n<hash>"
+      certutil -hashfile "$f" SHA256 2>/dev/null \
+        | tr -d '\r' | grep -oiE '[0-9a-f]{64}' | head -1
+      ;;
+  esac
+}
+
+echo "校验清单: $MANIFEST"
+echo "目标根目录: $DEST"
+echo "哈希工具: $HASH_TOOL"
+echo
+
+ok=0; miss=0; bad=0
+while read -r expected rel || [[ -n "$expected" ]]; do
+  # 剥掉所有尾部的 CR（Windows 编辑可能产生 \r\n 甚至 \r\r\n），
+  # 否则文件名会带上 \r 导致永远判定为缺失
+  while [[ "$rel" == *$'\r' ]]; do rel="${rel%$'\r'}"; done
+  while [[ "$expected" == *$'\r' ]]; do expected="${expected%$'\r'}"; done
+  [[ -z "$expected" || "$expected" == \#* ]] && continue
+  f="$DEST/$rel"
+  if [[ ! -f "$f" ]]; then
+    printf '  缺失  %s\n' "$rel"
+    miss=$((miss+1))
+    continue
+  fi
+  actual="$(hash_of "$f")"
+  if [[ -z "$actual" ]]; then
+    printf '  错误  %s\n' "$rel"
+    printf '        无法计算哈希（工具异常）\n'
+    bad=$((bad+1))
+  elif [[ "$actual" == "$expected" ]]; then
+    printf '  通过  %s\n' "$rel"
+    ok=$((ok+1))
+  else
+    printf '  失败  %s\n' "$rel"
+    printf '        期望 %s\n' "$expected"
+    printf '        实际 %s\n' "$actual"
+    bad=$((bad+1))
+  fi
+done < "$MANIFEST"
+
+echo
+echo "结果: 通过 $ok · 失败 $bad · 缺失 $miss"
+[[ "$bad" -eq 0 ]] || exit 1
