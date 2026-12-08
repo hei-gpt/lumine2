@@ -14,6 +14,8 @@
 > 本仓库是官方代码的**部署副本**：`server/` `client/` `docs/` 为上游原样内容（Apache-2.0），
 > 额外提供权重获取脚本与说明。**模型权重不在本仓库**，原因见 [WEIGHTS.md](WEIGHTS.md)。
 >
+> 📋 **换新机器部署请看 [DEPLOY.md](DEPLOY.md)** —— 含前置检查、完整部署步骤与排障。
+>
 > 上游原始说明保留在 [README.upstream.zh-CN.md](README.upstream.zh-CN.md) / [README.upstream.md](README.upstream.md)。
 
 ## 核心能力
@@ -36,10 +38,13 @@
 │   └── verify.sha256    权重完整性校验
 ├── weights.sha256       权重 sha256 清单
 ├── WEIGHTS.md           权重获取说明 + 两个版本对照
+├── DEPLOY.md            新机部署清单 + 排障
 └── LICENSE              Apache-2.0
 ```
 
 ## 快速开始
+
+> 完整步骤（含前置检查、交互安装、排障）见 **[DEPLOY.md](DEPLOY.md)**。以下是精简版。
 
 ### 1. 前置条件
 
